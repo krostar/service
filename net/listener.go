@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/krostar/service"
@@ -20,15 +20,15 @@ import (
 //
 // NewListener applies configuration in the following priority order:
 //  1. systemd socket activation (if enabled and available)
-//  2. manual network and address configuration
+//  2. manual network and address configuration, with keep-alive settings
 //  3. TLS wrapping (if configured)
-//  4. keep-alive settings
 //
-// When called without options, NewListener provides:
+// Without options, there is nothing to listen on and an error is returned:
+// use at least ListenWithAddress or ListenWithSystemdProvidedFileDescriptors.
+// Other defaults are:
 //   - background context for operations
 //   - 1-minute TCP keep-alive interval
 //   - no TLS encryption
-//   - no systemd socket activation
 //
 // When systemd socket activation is enabled, NewListener will:
 //  1. check for systemd-provided file descriptors
@@ -36,7 +36,11 @@ import (
 //  3. fall back to manual listener creation if none available
 //  4. close unused file descriptors to prevent resource leaks
 //
-// TLS is automatically applied when a TLS configuration is provided:
+// Keep-alive settings are not applied to listeners provided by systemd,
+// they are configured in the socket unit.
+//
+// TLS is applied when a TLS configuration is provided, whatever the network
+// of the listener (TCP, unix sockets, ...) and where it comes from.
 //
 // NewListener returns errors for:
 //   - invalid option configurations
@@ -83,7 +87,7 @@ func NewListener(opts ...ListenOption) (net.Listener, error) {
 
 		l, err := lc.Listen(o.ctx, o.network, o.address)
 		if err != nil {
-			return nil, fmt.Errorf("unable to listen on %s: %w", o.address, err)
+			return nil, fmt.Errorf("unable to listen on %s %s: %w", o.network, o.address, err)
 		}
 
 		listener = l
@@ -93,7 +97,7 @@ func NewListener(opts ...ListenOption) (net.Listener, error) {
 		return nil, errors.New("no listener configured")
 	}
 
-	if o.tlsConfig != nil && strings.HasPrefix(listener.Addr().Network(), "tcp") {
+	if o.tlsConfig != nil {
 		listener = tls.NewListener(listener, o.tlsConfig)
 	}
 
@@ -112,7 +116,7 @@ func NewListener(opts ...ListenOption) (net.Listener, error) {
 //
 // The interface{} type (any) is used to allow flexibility while maintaining
 // type safety through runtime checks. Invalid option types will cause a panic
-// with a descriptive error message during function execution.
+// with a descriptive error message when ListenAndServe is called.
 type ListenAndServeOption any
 
 // ListenAndServe creates a listener and serves a server on it in a single operation.
@@ -150,7 +154,7 @@ func ListenAndServe(server Server, opts ...ListenAndServeOption) service.RunFunc
 	}
 
 	return func(ctx context.Context) error {
-		listener, err := NewListener(append(lopts, ListenWithContext(ctx))...)
+		listener, err := NewListener(slices.Concat([]ListenOption{ListenWithContext(ctx)}, lopts)...)
 		if err != nil {
 			return err
 		}

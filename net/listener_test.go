@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,6 +88,44 @@ func Test_NewListener(t *testing.T) {
 		test.Assert(t, err == nil)
 		test.Assert(t, string(read) == "hello world")
 		test.Assert(t, conn.Close() == nil)
+		test.Assert(t, l.Close() == nil)
+	})
+
+	t.Run("tls on a unix socket", func(t *testing.T) {
+		dir, err := os.MkdirTemp("/tmp", "service") //nolint:usetesting // see above, t.TempDir() is too long
+		test.Require(t, err == nil)
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+		socket := filepath.Join(dir, "tls.sock")
+
+		l, err := NewListener(ListenWithAddress("unix", socket), ListenWithModernTLSConfig("./tls/testdata/cert.crt", "./tls/testdata/cert.key"))
+		test.Require(t, err == nil)
+
+		go func() {
+			rootCAPEM, errClient := os.ReadFile("./tls/testdata/ca.crt")
+			test.Assert(t, errClient == nil)
+
+			rootCAs := x509.NewCertPool()
+			test.Assert(t, rootCAs.AppendCertsFromPEM(rootCAPEM))
+
+			conn, errClient := tls.Dial("unix", socket, &tls.Config{
+				RootCAs: rootCAs, ServerName: "foo.bar", MinVersion: tls.VersionTLS13,
+			})
+			test.Assert(t, errClient == nil)
+
+			_, errClient = io.WriteString(conn, "hello world")
+			test.Assert(t, errClient == nil)
+			test.Assert(t, conn.Close() == nil)
+		}()
+
+		conn, err := l.Accept()
+		test.Require(t, err == nil)
+
+		read, err := io.ReadAll(conn)
+		test.Assert(t, err == nil)
+		test.Assert(t, string(read) == "hello world")
+
+		_ = conn.Close() // the client already closed the connection, notifying it may fail
 		test.Assert(t, l.Close() == nil)
 	})
 
