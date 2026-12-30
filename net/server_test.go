@@ -59,6 +59,36 @@ func Test_Serve(t *testing.T) {
 		test.Assert(t, err != nil && strings.Contains(err.Error(), "unable to serve listener"))
 	})
 
+	t.Run("server stops serving without error", func(t *testing.T) {
+		l, err := NewListener(ListenWithAddress("tcp", "localhost:0"))
+		test.Require(t, err == nil)
+
+		err = Serve(fakeServer{serve: func(net.Listener) error { return nil }}, l)(t.Context())
+		test.Assert(t, err != nil && err.Error() == "server stopped serving abruptly")
+	})
+
+	t.Run("server still serving after a failed shutdown is forced to stop", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		l, err := NewListener(ListenWithAddress("tcp", "localhost:0"))
+		test.Require(t, err == nil)
+
+		err = Serve(fakeServer{
+			serve: func(l net.Listener) error {
+				_, errAccept := l.Accept()
+				return errAccept
+			},
+			shutdown: func(ctx context.Context) error {
+				<-ctx.Done()
+				return ctx.Err()
+			},
+		}, l, ServeWithShutdownTimeout(time.Millisecond*100))(ctx)
+		test.Assert(t, err != nil && errors.Is(err, context.DeadlineExceeded))
+		test.Assert(t, err != nil && strings.Contains(err.Error(), "unable to shut server down"))
+		test.Assert(t, err != nil && strings.Contains(err.Error(), "unable to serve listener"))
+	})
+
 	t.Run("unable to shutdown", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 
@@ -95,6 +125,14 @@ func Test_Serve(t *testing.T) {
 		}())
 	})
 }
+
+type fakeServer struct {
+	serve    func(net.Listener) error
+	shutdown func(context.Context) error
+}
+
+func (s fakeServer) Serve(l net.Listener) error         { return s.serve(l) }
+func (s fakeServer) Shutdown(ctx context.Context) error { return s.shutdown(ctx) }
 
 type listenerFail struct {
 	net.Listener

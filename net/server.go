@@ -1,3 +1,7 @@
+// Package netservice provides utilities to run network servers as services:
+// creation of listeners (with TLS, keep-alive and systemd socket activation
+// support), and lifecycle management of the servers that use them, with
+// graceful shutdown.
 package netservice
 
 import (
@@ -17,14 +21,12 @@ import (
 //   - support graceful shutdown via context cancellation
 //   - follow the "standard" Go server pattern
 //
-// The interface is compatible with many standard library servers including:
-//   - *http.Server
-//   - *grpc.Server
-//   - custom TCP/UDP servers
+// *http.Server implements it; servers with a different way to stop (like
+// *grpc.Server and its GracefulStop method) need a small adapter.
 //
 // Serve should:
 //   - block until the server stops or encounters an error
-//   - handle listener closure gracefully
+//   - return when the listener is closed
 //   - be safe to call Shutdown() concurrently with Serve()
 //
 // Shutdown should:
@@ -52,8 +54,9 @@ type Server interface {
 //
 // Shutdown Process: when the context is canceled:
 //  1. server.Shutdown() is called with a timeout context
-//  2. the function waits for the server to stop serving
-//  3. if shutdown times out, the server is considered failed
+//  2. if shutdown fails (because it timed out for example), the server is considered
+//     failed, and the listener is closed to force it to stop serving
+//  3. the function waits for the server to stop serving
 //  4. the listener is closed to free system resources
 //
 // Errors are categorized as:
@@ -61,7 +64,7 @@ type Server interface {
 //   - unexpected: Server stopped without context cancellation, failures during graceful shutdown process
 //
 // Configuration Options:
-//   - ServeWithShutdownTimeout: Set maximum time to wait for graceful shutdown
+//   - ServeWithShutdownTimeout: Set maximum time to wait for graceful shutdown (30 seconds by default)
 //   - ServeWithServeErrorTransformer: Transform serving errors (e.g., ignore expected errors)
 //   - ServeWithShutdownErrorTransformer: Transform shutdown errors
 //
@@ -78,8 +81,9 @@ func Serve(server Server, listener net.Listener, opts ...ServeOption) service.Ru
 			opt(&o)
 		}
 
-		cerr := make(chan error) // channel to receive errors from the serving goroutine
-		defer func() { close(cerr) }()
+		// channel to receive the error from the serving goroutine
+		// it is buffered for the goroutine to never be blocked while sending its only value
+		cerr := make(chan error, 1)
 
 		go func() { // server goroutine
 			defer listener.Close() //nolint:errcheck // listener probably will complain, we don't care
@@ -98,6 +102,10 @@ func Serve(server Server, listener net.Listener, opts ...ServeOption) service.Ru
 		case err := <-cerr: // server stopped unexpectedly (without context cancellation)
 			// even if err is nil, this indicates the server exited prematurely
 			// which is typically not expected for long-running services
+			if err == nil {
+				return errors.New("server stopped serving abruptly")
+			}
+
 			return fmt.Errorf("server stopped serving abruptly: %w", err)
 
 		case <-ctx.Done(): // context was canceled - initiate graceful shutdown
@@ -114,7 +122,12 @@ func Serve(server Server, listener net.Listener, opts ...ServeOption) service.Ru
 			if err := server.Shutdown(shutdownCtx); err != nil { //nolint:contextcheck // we don't want to provide the function's context to give some time to the server to gracefully shut down
 				// shutdown failed - combine the shutdown error with any serving error
 				shutdownErr := o.shutdownErrorTransformer(fmt.Errorf("unable to shut server down: %w", err))
+
+				// the server may still be serving: without listener it has no other choice than to stop
+				_ = listener.Close() //nolint:errcheck // the listener may already be closed by the server
+
 				servingErr := <-cerr // wait for serving goroutine to finish
+
 				return errors.Join(shutdownErr, servingErr)
 			}
 
