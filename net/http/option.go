@@ -12,7 +12,7 @@ import (
 // ListenAndServeOption represents configuration options for HTTP ListenAndServe operations.
 //
 // This type allows the ListenAndServe function to accept a mix of different option types:
-//   - ServerOption: configure HTTP server behavior (timeouts, TLS, logging)
+//   - ServerOption: configure HTTP server behavior (TLS, logging)
 //   - netservice.ListenOption: configure listener creation (address, TLS, keep-alive)
 //   - netservice.ServeOption: configure server lifecycle (shutdown timeout, error handling)
 //
@@ -53,27 +53,9 @@ func ServerWithErrorLogger(logger *slog.Logger) ServerOption {
 
 // ServerWithModernTLSConfig configures the HTTP server with modern TLS security settings.
 //
-// This option applies Mozilla's "Modern" TLS configuration to the HTTP server,
-// providing the highest level of security by using only TLS 1.3 with the
-// strongest available cipher suites. This configuration prioritizes security
-// over compatibility.
-//
-// Modern TLS configuration provides:
-//   - TLS 1.3 only (no fallback to older versions)
-//   - strongest available cipher suites
-//   - perfect Forward Secrecy (PFS)
-//   - protection against downgrade attacks
-//   - modern elliptic curves
-//
-// Compatible with modern clients only, not compatible with:
-//   - Internet Explorer (any version)
-//   - Chrome < 70, Firefox < 63, Safari < 12.1
-//   - Legacy systems and older TLS libraries
-//
-// Choose ModernTLS when:
-//   - You control the client environment
-//   - You can require modern TLS support
-//   - Building new APIs for modern applications
+// The server serves HTTPS (with HTTP/2 support), with the configuration created by
+// tlsnetservice.ModernConfig: TLS 1.3 only, which prioritizes security over
+// compatibility. See its documentation for details, and for the parameters.
 //
 // For broader compatibility, use ServerWithIntermediateTLSConfig instead.
 //
@@ -91,30 +73,9 @@ func ServerWithModernTLSConfig(certFile, keyFile string, customizeFunc ...func(*
 
 // ServerWithIntermediateTLSConfig configures the HTTP server with intermediate TLS security settings.
 //
-// This option applies Mozilla's "Intermediate" TLS configuration to the HTTP server,
-// balancing security and compatibility. It provides strong security while maintaining
-// compatibility with a broader range of clients including older browsers and legacy systems.
-//
-// Intermediate TLS configuration provides:
-//   - TLS 1.2+ support (includes TLS 1.3 when available)
-//   - Carefully selected cipher suites prioritizing AEAD ciphers
-//   - Forward secrecy for all supported cipher suites
-//   - Protection against known TLS vulnerabilities
-//   - Modern elliptic curves
-//
-// Compatible with most clients:
-//   - All modern browsers (Chrome 27+, Firefox 10+, Safari 7+)
-//   - Internet Explorer 11 on Windows 7+
-//   - Most mobile browsers and applications
-//   - Legacy systems with TLS 1.2 support
-//   - Load balancers and proxies
-//
-// Choose IntermediateTLS when:
-//   - You need to support a wide range of clients
-//   - Legacy browser support is required
-//   - You're migrating from clear protocols gradually
-//   - You're unsure about your client requirements
-//   - Building public-facing web services
+// The server serves HTTPS (with HTTP/2 support), with the configuration created by
+// tlsnetservice.IntermediateConfig: TLS 1.2+, which balances security and
+// compatibility. See its documentation for details, and for the parameters.
 //
 // For maximum security with modern clients only, use ServerWithModernTLSConfig instead.
 //
@@ -135,6 +96,9 @@ func ServerWithIntermediateTLSConfig(certFile, keyFile string, customizeFunc ...
 // This option allows you to provide a fully customized tls.Config for maximum
 // control over TLS behavior. Use this when the predefined Modern or Intermediate
 // configurations don't meet your specific security or compatibility requirements.
+//
+// A server with a TLS configuration serves HTTPS (with HTTP/2 support) when it is
+// served by this package: the listener must not already handle TLS.
 //
 // The provided tls.Config is used as-is without validation. Ensure:
 //   - at least one certificate is configured or GetCertificate is set

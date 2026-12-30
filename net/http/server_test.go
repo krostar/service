@@ -2,8 +2,11 @@ package httpnetservice
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -37,27 +40,112 @@ func Test_NewServer(t *testing.T) {
 }
 
 func Test_Serve(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
+	t.Run("requests are served until the context is canceled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
 
-	l, err := netservice.NewListener(netservice.ListenWithAddress("tcp", "localhost:0"))
-	test.Require(t, err == nil && l != nil)
-	addr := l.Addr().String()
+		l, err := netservice.NewListener(netservice.ListenWithAddress("tcp", "localhost:0"))
+		test.Require(t, err == nil && l != nil)
+		addr := l.Addr().String()
 
-	var wg errgroup.Group
-	wg.Go(func() error {
-		srv := &http.Server{Handler: http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
-			rw.WriteHeader(http.StatusTeapot)
-		})}
-		return Serve(srv, l)(ctx)
+		var wg errgroup.Group
+		wg.Go(func() error {
+			srv := &http.Server{Handler: http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				rw.WriteHeader(http.StatusTeapot)
+			})}
+			return Serve(srv, l)(ctx)
+		})
+
+		client := &http.Client{Timeout: time.Millisecond * 500}
+		resp, err := client.Get("http://" + addr)
+		test.Require(t, err == nil && resp != nil)
+		test.Assert(t, resp.StatusCode == http.StatusTeapot)
+
+		cancel()
+		test.Assert(t, wg.Wait() == nil)
 	})
 
-	client := &http.Client{Timeout: time.Millisecond * 500}
-	resp, err := client.Get("http://" + addr)
-	test.Require(t, err == nil && resp != nil)
-	test.Assert(t, resp.StatusCode == http.StatusTeapot)
+	t.Run("provided transformers are not called for normal errors", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
 
-	cancel()
-	test.Assert(t, wg.Wait() == nil)
+		l, err := netservice.NewListener(netservice.ListenWithAddress("tcp", "localhost:0"))
+		test.Require(t, err == nil && l != nil)
+
+		called := false
+		err = Serve(new(http.Server), l, netservice.ServeWithServeErrorTransformer(func(err error) error {
+			called = true
+			return err
+		}))(ctx)
+		test.Assert(t, err == nil && !called)
+	})
+
+	t.Run("provided transformers are called for other errors", func(t *testing.T) {
+		l, err := netservice.NewListener(netservice.ListenWithAddress("tcp", "localhost:0"))
+		test.Require(t, err == nil && l != nil)
+		test.Require(t, l.Close() == nil) // the server is not able to serve on a closed listener
+
+		anError := errors.New("boom")
+		err = Serve(new(http.Server), l, netservice.ServeWithServeErrorTransformer(func(error) error {
+			return anError
+		}))(t.Context())
+		test.Assert(t, errors.Is(err, anError))
+	})
+
+	t.Run("server with a tls configuration", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+
+		l, err := netservice.NewListener(netservice.ListenWithAddress("tcp", "localhost:0"))
+		test.Require(t, err == nil && l != nil)
+		addr := l.Addr().String()
+
+		srv, err := NewServer(
+			http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				if r.TLS == nil || r.ProtoMajor != 2 {
+					rw.WriteHeader(http.StatusBadRequest)
+					return
+				}
+
+				rw.WriteHeader(http.StatusTeapot)
+			}),
+			ServerWithModernTLSConfig("../tls/testdata/cert.crt", "../tls/testdata/cert.key"),
+		)
+		test.Require(t, err == nil)
+
+		var wg errgroup.Group
+		wg.Go(func() error { return Serve(srv, l)(ctx) })
+
+		rootCAPEM, err := os.ReadFile("../tls/testdata/ca.crt")
+		test.Require(t, err == nil)
+
+		rootCAs := x509.NewCertPool()
+		test.Require(t, rootCAs.AppendCertsFromPEM(rootCAPEM))
+
+		client := &http.Client{
+			Timeout: time.Millisecond * 500,
+			Transport: &http.Transport{
+				ForceAttemptHTTP2: true,
+				TLSClientConfig:   &tls.Config{RootCAs: rootCAs, ServerName: "foo.bar", MinVersion: tls.VersionTLS13},
+			},
+		}
+
+		t.Run("requests over tls are served with http/2", func(t *testing.T) {
+			resp, err := client.Get("https://" + addr)
+			test.Require(t, err == nil && resp != nil, "%v", err)
+			test.Assert(t, resp.StatusCode == http.StatusTeapot)
+			test.Assert(t, resp.Body.Close() == nil)
+		})
+
+		t.Run("requests in clear are not served", func(t *testing.T) {
+			resp, err := client.Get("http://" + addr)
+			test.Require(t, err == nil && resp != nil, "%v", err)
+			test.Assert(t, resp.StatusCode == http.StatusBadRequest)
+			test.Assert(t, resp.Body.Close() == nil)
+		})
+
+		client.CloseIdleConnections()
+		cancel()
+		test.Assert(t, wg.Wait() == nil)
+	})
 }
 
 func Test_ListenAndServe(t *testing.T) {

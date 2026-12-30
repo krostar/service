@@ -23,10 +23,12 @@ package httpnetservice
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/krostar/service"
@@ -54,17 +56,44 @@ func NewServer(handler http.Handler, opts ...ServerOption) (*http.Server, error)
 
 // Serve is the equivalent of calling netservice.Serve with the server error transformer
 // configured to skip normal errors returned by the http server.
+//
+// If the server has a TLS configuration, connections are served over TLS (with
+// HTTP/2 support): the listener must not already handle TLS.
+//
+// Transformers provided with netservice.ServeWithServeErrorTransformer are called
+// for the errors that are not skipped.
 func Serve(server *http.Server, listener net.Listener, opts ...netservice.ServeOption) service.RunFunc {
-	opts = append(opts, netservice.ServeWithServeErrorTransformer(func(err error) error {
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+	opts = slices.Concat([]netservice.ServeOption{
+		netservice.ServeWithServeErrorTransformer(func(err error) error {
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+
+			return err
+		}),
+	}, opts)
+
+	// http.Server.Serve does not use the TLS configuration of the server: it expects a listener that handles TLS
+	if server.TLSConfig != nil {
+		if !slices.Contains(server.TLSConfig.NextProtos, "h2") {
+			server.TLSConfig.NextProtos = append(server.TLSConfig.NextProtos, "h2", "http/1.1")
 		}
-		return err
-	}))
+
+		listener = tls.NewListener(listener, server.TLSConfig)
+	}
+
 	return netservice.Serve(server, listener, opts...)
 }
 
-// ListenAndServe creates a new server and start listening on it.
+// ListenAndServe creates a new server, and a listener, and serves the handler on it.
+//
+// It accepts ServerOption, netservice.ListenOption and netservice.ServeOption, and
+// panics if something else is provided. The server and the listener are created
+// when the returned function is called.
+//
+// To serve over TLS, configure it on the server (ServerWithModernTLSConfig for example)
+// or on the listener (netservice.ListenWithModernTLSConfig for example), not on both:
+// only the former enables HTTP/2.
 func ListenAndServe(handler http.Handler, opts ...ListenAndServeOption) service.RunFunc {
 	var (
 		sropts []ServerOption
@@ -90,7 +119,7 @@ func ListenAndServe(handler http.Handler, opts ...ListenAndServeOption) service.
 			return err
 		}
 
-		listener, err := netservice.NewListener(append(lopts, netservice.ListenWithContext(ctx))...)
+		listener, err := netservice.NewListener(slices.Concat([]netservice.ListenOption{netservice.ListenWithContext(ctx)}, lopts)...)
 		if err != nil {
 			return err
 		}
