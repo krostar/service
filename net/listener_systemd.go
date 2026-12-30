@@ -1,3 +1,5 @@
+//go:build unix
+
 package netservice
 
 import (
@@ -36,8 +38,13 @@ var _systemdTestModeFDMap map[int]int //nolint:gochecknoglobals // we need this 
 //   - LISTEN_FDS: number of file descriptors being passed
 //   - LISTEN_FDNAMES: optional colon-separated names for the descriptors
 //
-// If systemd socket activation is not active (environment variables not set):
+// If systemd socket activation is not active (environment variables not set),
+// or is meant for another process (LISTEN_PID is not the PID of this process,
+// which happens when the environment is inherited from a parent process):
 // returns (nil, false, nil) - no error, but no file descriptors available
+//
+// Socket activation only exists on unix systems: on other systems, file
+// descriptors are never provided.
 //
 // If systemd socket activation is detected but invalid:
 // returns (nil, true, error) - indicates systemd activation was attempted but failed
@@ -69,14 +76,18 @@ func GetSystemdFileDescriptors(unsetEnvironment bool) ([]*os.File, bool, error) 
 			return nil, true, fmt.Errorf("invalid env %s format, expected integer: %v", _systemdSocketActivationEnvExpectedProgramIDKey, err)
 		}
 
-		if cpid := os.Getpid(); pid != cpid {
-			return nil, true, fmt.Errorf("LISTEN_PID returned an unexpected pid (%d != %d)", cpid, pid)
+		if pid != os.Getpid() { // like sd_listen_fds does, ignore file descriptors provided to another process
+			return nil, false, nil
 		}
 	}
 
 	fdsLen, err := strconv.Atoi(rawFDsLen)
 	if err != nil {
 		return nil, true, fmt.Errorf("invalid env %s format, expected integer: %v", _systemdSocketActivationEnvNumberOfFileDescriptorsKey, err)
+	}
+
+	if fdsLen < 0 {
+		return nil, true, fmt.Errorf("invalid env %s value, expected a positive integer: %d", _systemdSocketActivationEnvNumberOfFileDescriptorsKey, fdsLen)
 	}
 
 	var fdsNames []string
@@ -130,9 +141,12 @@ func GetSystemdFileDescriptors(unsetEnvironment bool) ([]*os.File, bool, error) 
 // The order of listeners matches the order specified in systemd socket configuration:
 //
 //	[Socket]
-//	ListenStream=8080    # listeners[0]
-//	ListenStream=8443    # listeners[1]
-//	ListenDatagram=9090  # listeners[2]
+//	ListenStream=8080               # listeners[0]
+//	ListenStream=8443               # listeners[1]
+//	ListenStream=/run/service.sock  # listeners[2]
+//
+// Only stream sockets can be converted to listeners: an error is returned if
+// systemd provides something else (like a datagram socket).
 //
 // References:
 //   - https://0pointer.de/blog/projects/socket-activation.html

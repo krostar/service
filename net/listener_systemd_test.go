@@ -1,3 +1,5 @@
+//go:build unix
+
 package netservice
 
 import (
@@ -117,7 +119,14 @@ func Test_GetSystemdFileDescriptors(t *testing.T) {
 				"LISTEN_PID": strconv.Itoa(os.Getpid() + 1),
 				"LISTEN_FDS": "1",
 			},
-			expectedErrorContains: "LISTEN_PID returned an unexpected pid",
+			expectedNotProvided: true,
+		},
+		"negative fds len": {
+			env: map[string]string{
+				"LISTEN_PID": strconv.Itoa(os.Getpid()),
+				"LISTEN_FDS": "-1",
+			},
+			expectedErrorContains: "invalid env LISTEN_FDS value, expected a positive integer",
 		},
 		"invalid fds len format": {
 			env: map[string]string{

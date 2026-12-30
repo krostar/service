@@ -1,3 +1,5 @@
+//go:build unix
+
 package netservice
 
 import (
@@ -108,11 +110,22 @@ func Test_NewListener(t *testing.T) {
 		test.Assert(t, listener.Close() == nil)
 	})
 
-	t.Run("with systemd sockets enabled and wrongly provided", func(t *testing.T) {
-		emulateSystemdProvidingFileDescriptors(t, 2, false)
+	t.Run("with systemd sockets enabled and provided to another process", func(t *testing.T) {
 		setupSystemdEnv(t, func(t *testing.T) {
 			t.Setenv(_systemdSocketActivationEnvExpectedProgramIDKey, strconv.Itoa(os.Getpid()+1))
 			t.Setenv(_systemdSocketActivationEnvNumberOfFileDescriptorsKey, "2")
+		})
+
+		listener, err := NewListener(ListenWithAddress("tcp", "localhost:0"), ListenWithSystemdProvidedFileDescriptors())
+		test.Assert(t, err == nil)
+		test.Assert(t, listener.Addr().Network() == "tcp")
+		test.Assert(t, listener.Close() == nil)
+	})
+
+	t.Run("with systemd sockets enabled and wrongly provided", func(t *testing.T) {
+		setupSystemdEnv(t, func(t *testing.T) {
+			t.Setenv(_systemdSocketActivationEnvExpectedProgramIDKey, strconv.Itoa(os.Getpid()))
+			t.Setenv(_systemdSocketActivationEnvNumberOfFileDescriptorsKey, "notint")
 		})
 
 		listener, err := NewListener(ListenWithAddress("tcp", "localhost:0"), ListenWithSystemdProvidedFileDescriptors())
