@@ -2,6 +2,7 @@
   ci = {
     testers.go.enable = true;
     linters = {
+      commitlint.enable = lib.mkForce false;
       editorconfig-checker.settings.Exclude = ["./double/internal/*_generated*.go"];
       golangci-lint = {
         enable = true;
