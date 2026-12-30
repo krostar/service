@@ -7,7 +7,7 @@
 // all other runners are signaled to stop as well.
 //
 // The Run function distinguishes between expected and unexpected termination:
-//   - expected: Runner stops due to context cancellation (returns context.Canceled or nil)
+//   - expected: Runner stops due to context cancellation (returns nil, or the error of the context)
 //   - unexpected: Runner stops on its own or returns a non-cancellation error
 //
 // Unexpected termination triggers ErrUnexpectedReturn and causes all other runners to stop.
@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"sync"
 )
 
@@ -29,9 +30,9 @@ import (
 //
 // Implementations should:
 //   - block until the context is canceled or an error occurs
-//   - return context.Canceled or nil when stopped due to context cancellation
+//   - return nil, or the error of the context, when stopped due to context cancellation
 //   - return a non-nil error only for unexpected failures
-//   - consider they will be only be run once
+//   - consider they will only be run once
 type Runner interface {
 	Run(ctx context.Context) error
 }
@@ -53,15 +54,19 @@ func (f RunFunc) Run(ctx context.Context) error { return f(ctx) }
 //   - runners are expected to run indefinitely until the context is canceled.
 //   - any runner that stops on its own is considered to have failed unexpectedly,
 //     which will cause all other runners to be stopped.
+//   - a runner that panics is handled the same way: the panic is recovered, and
+//     reported with ErrRunnerPanic and the stack of the goroutine.
 //
 // Error Handling:
 //
 // Run returns an error in the following cases:
 //   - a runner stopped unexpectedly (with or without an error): ErrUnexpectedReturn is returned
-//   - a runner returned an error after context cancellation (excluding context.Canceled)
+//   - a runner returned an error after context cancellation, unless this error is the
+//     reason why the context is done (context.Canceled, context.DeadlineExceeded
+//     if the provided context had a deadline, or the cause it was canceled with)
 //   - multiple runners returned errors
 func Run(ctx context.Context, runner Runner, runners ...Runner) error {
-	runners = append([]Runner{runner}, runners...)
+	runners = slices.Concat([]Runner{runner}, runners)
 
 	// create a cancellable context that will be canceled when any runner stops
 	// this ensures that when one service fails or stops, all others are signaled to stop
@@ -80,7 +85,12 @@ func Run(ctx context.Context, runner Runner, runners ...Runner) error {
 
 			defer func() {
 				if r := recover(); r != nil {
-					runnerErrs[runnerIdx] = runnerError(runnerIdx, ErrUnexpectedReturn, ErrRunnerPanic, fmt.Errorf("panic: %v %s", r, debug.Stack()))
+					panicErr, isErr := r.(error)
+					if !isErr {
+						panicErr = fmt.Errorf("%v", r)
+					}
+
+					runnerErrs[runnerIdx] = runnerError(runnerIdx, ErrUnexpectedReturn, ErrRunnerPanic, fmt.Errorf("panic: %w\n%s", panicErr, debug.Stack()))
 				}
 
 				// cancel context to signal all other runners to stop
@@ -91,7 +101,8 @@ func Run(ctx context.Context, runner Runner, runners ...Runner) error {
 			if err := runner.Run(runCtx); err != nil {
 				if runCtx.Err() == nil { // runner quit unexpectedly with error
 					runnerErr = runnerError(runnerIdx, ErrUnexpectedReturn, err)
-				} else if !errors.Is(err, context.Canceled) { // we ask for exit and runner quit in error
+				} else if !errors.Is(err, context.Canceled) && !errors.Is(err, runCtx.Err()) && !errors.Is(err, context.Cause(runCtx)) {
+					// we ask for exit and runner quit in error, which is not the reason why the context is done
 					runnerErr = runnerError(runnerIdx, err)
 				}
 			} else {

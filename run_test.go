@@ -124,6 +124,54 @@ func Test_Run(t *testing.T) {
 		)
 		test.Assert(t, err != nil && errors.Is(err, runErr1) && errors.Is(err, runErr2))
 	})
+
+	t.Run("runners returning the reason why the context is done", func(t *testing.T) {
+		t.Run("deadline exceeded", func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond*100)
+			defer cancel()
+
+			test.Assert(t, Run(ctx, RunFunc(func(ctx context.Context) error {
+				<-ctx.Done()
+				return ctx.Err()
+			})) == nil)
+		})
+
+		t.Run("cause", func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(t.Context())
+			cancel(errors.New("maintenance"))
+
+			test.Assert(t, Run(ctx, RunFunc(func(ctx context.Context) error {
+				<-ctx.Done()
+				return context.Cause(ctx)
+			})) == nil)
+		})
+	})
+
+	t.Run("one runner panicking", func(t *testing.T) {
+		t.Run("with an error", func(t *testing.T) {
+			panicErr := errors.New("boom")
+
+			err := Run(t.Context(),
+				RunFunc(func(ctx context.Context) error {
+					<-ctx.Done()
+					return nil
+				}),
+				RunFunc(func(context.Context) error {
+					panic(panicErr)
+				}),
+			)
+			test.Assert(t, errors.Is(err, ErrUnexpectedReturn) && errors.Is(err, ErrRunnerPanic) && errors.Is(err, panicErr))
+			test.Assert(t, err != nil && strings.Contains(err.Error(), "runner 2") && strings.Contains(err.Error(), "goroutine "))
+		})
+
+		t.Run("with something else", func(t *testing.T) {
+			err := Run(t.Context(), RunFunc(func(context.Context) error {
+				panic("boom")
+			}))
+			test.Assert(t, errors.Is(err, ErrRunnerPanic))
+			test.Assert(t, err != nil && strings.Contains(err.Error(), "panic: boom"))
+		})
+	})
 }
 
 func Test_runnerError(t *testing.T) {
