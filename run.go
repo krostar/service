@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"sync"
 )
 
@@ -76,19 +77,17 @@ func Run(ctx context.Context, runner Runner, runners ...Runner) error {
 	// start each runner in its own goroutine
 	for runnerIdx, runner := range runners {
 		go func(runnerIdx int, runner Runner) {
+			var runnerErr error
+
 			defer func() {
+				if r := recover(); r != nil {
+					runnerErrs[runnerIdx] = runnerError(runnerIdx, ErrUnexpectedReturn, ErrRunnerPanic, fmt.Errorf("panic: %v %s", r, debug.Stack()))
+				}
+
 				wg.Done()
 				// cancel context to signal all other runners to stop
 				// this ensures fail-fast behavior: if any service stops, they all stop
 				cancel()
-			}()
-
-			var runnerErr error
-
-			defer func() { // add panic recovery to prevent a single runner panic from crashing the entire application
-				if r := recover(); r != nil {
-					runnerErrs[runnerIdx] = runnerError(runnerIdx, ErrUnexpectedReturn, ErrRunnerPanic, fmt.Errorf("panic: %v", r))
-				}
 			}()
 
 			if err := runner.Run(runCtx); err != nil {
