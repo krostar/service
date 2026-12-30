@@ -56,6 +56,8 @@ type ListenOption func(*listenOptions) error
 // created and returned, the context is no longer used. For controlling the
 // lifecycle of the server that uses this listener, pass the context to
 // the service.Run() function instead.
+//
+// ListenAndServe uses the context of the runner by default.
 func ListenWithContext(ctx context.Context) ListenOption {
 	return func(o *listenOptions) error {
 		o.ctx = ctx
@@ -68,6 +70,7 @@ func ListenWithContext(ctx context.Context) ListenOption {
 // This option configures where and how the listener will accept connections.
 // The network parameter determines the protocol and addressing scheme, while
 // the address parameter specifies the exact location to bind to.
+// See net.Listen for the supported networks, and the format of addresses.
 func ListenWithAddress(network, address string) ListenOption {
 	return func(o *listenOptions) error {
 		o.network, o.address = network, address
@@ -87,10 +90,12 @@ func ListenWithAddress(network, address string) ListenOption {
 //   - allows the system to clean up dead connections
 //   - helps prevent connection exhaustion attacks
 //
-// Keep-alive behavior may vary slightly between operating systems:
-//   - Linux: Uses SO_KEEPALIVE with configurable parameters
-//   - Windows: Uses SO_KEEPALIVE with system defaults
-//   - macOS: Uses SO_KEEPALIVE with BSD-style configuration
+// The provided duration is the time between two probes. A zero duration uses the
+// defaults of the net package, a negative one disables keep-alive (like
+// ListenWithoutKeepAlive does). It defaults to one minute.
+//
+// It only applies to the listeners created from an address (see ListenWithAddress)
+// for networks that support it; how it is honored depends on the operating system.
 func ListenWithKeepAlive(keepAlive time.Duration) ListenOption {
 	return func(o *listenOptions) error {
 		o.keepAlive = keepAlive
@@ -120,29 +125,11 @@ func ListenWithoutKeepAlive() ListenOption {
 
 // ListenWithModernTLSConfig configures the listener with modern TLS security settings.
 //
-// This option applies Mozilla's "Modern" TLS configuration to the HTTP server,
-// providing the highest level of security by using only TLS 1.3 with the
-// strongest available cipher suites. This configuration prioritizes security
-// over compatibility.
+// Connections accepted by the listener use TLS, with the configuration created by
+// tlsnetservice.ModernConfig: TLS 1.3 only, which prioritizes security over
+// compatibility. See its documentation for details, and for the parameters.
 //
-// Modern TLS configuration provides:
-//   - TLS 1.3 only (no fallback to older versions)
-//   - strongest available cipher suites
-//   - perfect Forward Secrecy (PFS)
-//   - protection against downgrade attacks
-//   - modern elliptic curves
-//
-// Compatible with modern clients only, not compatible with:
-//   - Internet Explorer (any version)
-//   - Chrome < 70, Firefox < 63, Safari < 12.1
-//   - Legacy systems and older TLS libraries
-//
-// Choose ModernTLS when:
-//   - You control the client environment
-//   - You can require modern TLS support
-//   - Building new APIs for modern applications
-//
-// For broader compatibility, use ServerWithIntermediateTLSConfig instead.
+// For broader compatibility, use ListenWithIntermediateTLSConfig instead.
 //
 // Based on Mozilla's Server Side TLS recommendations:
 // https://wiki.mozilla.org/Security/Server_Side_TLS
@@ -158,32 +145,11 @@ func ListenWithModernTLSConfig(certFile, keyFile string, customizeFunc ...func(*
 
 // ListenWithIntermediateTLSConfig configures the listener with intermediate TLS security settings.
 //
-// This option applies Mozilla's "Intermediate" TLS configuration to the HTTP server,
-// balancing security and compatibility. It provides strong security while maintaining
-// compatibility with a broader range of clients including older browsers and legacy systems.
+// Connections accepted by the listener use TLS, with the configuration created by
+// tlsnetservice.IntermediateConfig: TLS 1.2+, which balances security and
+// compatibility. See its documentation for details, and for the parameters.
 //
-// Intermediate TLS configuration provides:
-//   - TLS 1.2+ support (includes TLS 1.3 when available)
-//   - Carefully selected cipher suites prioritizing AEAD ciphers
-//   - Forward secrecy for all supported cipher suites
-//   - Protection against known TLS vulnerabilities
-//   - Modern elliptic curves
-//
-// Compatible with most clients:
-//   - All modern browsers (Chrome 27+, Firefox 10+, Safari 7+)
-//   - Internet Explorer 11 on Windows 7+
-//   - Most mobile browsers and applications
-//   - Legacy systems with TLS 1.2 support
-//   - Load balancers and proxies
-//
-// Choose IntermediateTLS when:
-//   - You need to support a wide range of clients
-//   - Legacy browser support is required
-//   - You're migrating from clear protocols gradually
-//   - You're unsure about your client requirements
-//   - Building public-facing web services
-//
-// For maximum security with modern clients only, use ServerWithModernTLSConfig instead.
+// For maximum security with modern clients only, use ListenWithModernTLSConfig instead.
 //
 // Based on Mozilla's Server Side TLS recommendations:
 // https://wiki.mozilla.org/Security/Server_Side_TLS
