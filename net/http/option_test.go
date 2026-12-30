@@ -28,6 +28,7 @@ func Test_ServerWithModernTLSConfig(t *testing.T) {
 
 	t.Run("ko", func(t *testing.T) {
 		var srv http.Server
+
 		err := ServerWithModernTLSConfig("./notfound", "./notfound")(&srv)
 		test.Assert(t, err != nil && strings.Contains(err.Error(), "unable to create modern tls config"))
 	})
@@ -45,6 +46,7 @@ func Test_ServerWithIntermediateTLSConfig(t *testing.T) {
 
 	t.Run("ko", func(t *testing.T) {
 		var srv http.Server
+
 		err := ServerWithIntermediateTLSConfig("./notfound", "./notfound")(&srv)
 		test.Assert(t, err != nil && strings.Contains(err.Error(), "unable to create intermediate tls config"))
 	})

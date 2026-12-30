@@ -21,6 +21,7 @@ func Test_Serve(t *testing.T) {
 
 		l, err := NewListener(ListenWithAddress("tcp", "localhost:0"))
 		test.Assert(t, err == nil)
+
 		addr := l.Addr().String()
 
 		var wg errgroup.Group
@@ -63,8 +64,10 @@ func Test_Serve(t *testing.T) {
 
 		srv := newServer(func(_ http.ResponseWriter, r *http.Request) {
 			cancel()
+
 			reqCtx, cancelReqCtx := context.WithTimeout(r.Context(), time.Minute)
 			defer cancelReqCtx()
+
 			<-reqCtx.Done()
 		})
 

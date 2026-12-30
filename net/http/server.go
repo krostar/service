@@ -12,6 +12,9 @@
 //   - Graceful shutdown with configurable timeouts
 //   - TLS support through netservice integration
 //
+// Servers are configured with ServerOption functions (error logging, TLS
+// configuration with security presets or a custom configuration).
+//
 // Error Handling: this package automatically handles common HTTP server errors:
 //   - http.ErrServerClosed is ignored during graceful shutdown
 //   - other errors are propagated as service failures

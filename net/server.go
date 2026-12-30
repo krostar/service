@@ -106,6 +106,7 @@ func Serve(server Server, listener net.Listener, opts ...ServeOption) service.Ru
 			shutdownCtx := context.Background()
 			if o.shutdownTimeout > 0 {
 				var cancel context.CancelFunc
+
 				shutdownCtx, cancel = context.WithTimeout(context.Background(), o.shutdownTimeout)
 				defer cancel()
 			}

@@ -92,6 +92,7 @@ func Test_ListenAndServe(t *testing.T) {
 						cpanic <- ""
 					}
 				}()
+
 				_ = ListenAndServe(
 					http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(http.StatusTeapot) }),
 					42,

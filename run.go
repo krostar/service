@@ -72,11 +72,10 @@ func Run(ctx context.Context, runner Runner, runners ...Runner) error {
 	runnerErrs := make([]error, len(runners))
 
 	var wg sync.WaitGroup
-	wg.Add(len(runners))
 
 	// start each runner in its own goroutine
 	for runnerIdx, runner := range runners {
-		go func(runnerIdx int, runner Runner) {
+		wg.Go(func() {
 			var runnerErr error
 
 			defer func() {
@@ -84,7 +83,6 @@ func Run(ctx context.Context, runner Runner, runners ...Runner) error {
 					runnerErrs[runnerIdx] = runnerError(runnerIdx, ErrUnexpectedReturn, ErrRunnerPanic, fmt.Errorf("panic: %v %s", r, debug.Stack()))
 				}
 
-				wg.Done()
 				// cancel context to signal all other runners to stop
 				// this ensures fail-fast behavior: if any service stops, they all stop
 				cancel()
@@ -103,7 +101,7 @@ func Run(ctx context.Context, runner Runner, runners ...Runner) error {
 			}
 
 			runnerErrs[runnerIdx] = runnerErr
-		}(runnerIdx, runner)
+		})
 	}
 
 	wg.Wait()

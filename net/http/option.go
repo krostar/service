@@ -1,18 +1,3 @@
-// Package httpnetservice provides HTTP server configuration options for the service library.
-//
-// This package extends the HTTP server functionality with convenient configuration
-// options that integrate with the service lifecycle management. It provides options
-// for server timeouts, TLS configuration, error logging, and other HTTP-specific
-// settings that are commonly needed in production applications.
-//
-// # Server Configuration Options
-//
-// The package provides ServerOption functions that configure various aspects of
-// HTTP servers:
-//   - Timeout settings (read, write, idle)
-//   - TLS configuration with security presets
-//   - Error logging integration
-//   - Custom TLS configurations
 package httpnetservice
 
 import (

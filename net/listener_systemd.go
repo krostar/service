@@ -57,6 +57,7 @@ func GetSystemdFileDescriptors(unsetEnvironment bool) ([]*os.File, bool, error) 
 	}
 
 	rawPID, pidEnvExists := os.LookupEnv(_systemdSocketActivationEnvExpectedProgramIDKey)
+
 	rawFDsLen, fdsLenEnvExists := os.LookupEnv(_systemdSocketActivationEnvNumberOfFileDescriptorsKey)
 	if !pidEnvExists || !fdsLenEnvExists {
 		return nil, false, nil
@@ -104,6 +105,7 @@ func GetSystemdFileDescriptors(unsetEnvironment bool) ([]*os.File, bool, error) 
 		if _systemdTestModeFDMap != nil {
 			fd = _systemdTestModeFDMap[fd]
 		}
+
 		syscall.CloseOnExec(fd) // avoid further inheritance to children of the calling process
 		fds[i] = os.NewFile(uintptr(fd), fdsNames[i])
 	}
@@ -153,6 +155,7 @@ func GetSystemdListeners(unsetEnvironment bool) ([]net.Listener, error) {
 		for _, fd := range fds {
 			errs = append(errs, fd.Close())
 		}
+
 		for _, l := range listeners {
 			if l != nil {
 				errs = append(errs, l.Close())
@@ -166,9 +169,11 @@ func GetSystemdListeners(unsetEnvironment bool) ([]net.Listener, error) {
 		if err != nil {
 			return nil, fmt.Errorf("unable to create listener from file descriptor %s: %w, closing: %v", fd.Name(), err, closeAll())
 		}
+
 		if err := fd.Close(); err != nil {
 			return nil, fmt.Errorf("unable to close file descriptor %s after listener creation: %w, closing: %v", fd.Name(), err, closeAll())
 		}
+
 		listeners[i] = listener
 	}
 

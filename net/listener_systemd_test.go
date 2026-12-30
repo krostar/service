@@ -18,6 +18,7 @@ func setupSystemdEnv(t *testing.T, configure func(t *testing.T)) {
 	a, fa := os.LookupEnv(_systemdSocketActivationEnvNumberOfFileDescriptorsKey)
 	b, fb := os.LookupEnv(_systemdSocketActivationEnvExpectedProgramIDKey)
 	c, fc := os.LookupEnv(_systemdSocketActivationEnvListenFDNamesKey)
+
 	test.Assert(t, os.Unsetenv(_systemdSocketActivationEnvNumberOfFileDescriptorsKey) == nil)
 	test.Assert(t, os.Unsetenv(_systemdSocketActivationEnvExpectedProgramIDKey) == nil)
 	test.Assert(t, os.Unsetenv(_systemdSocketActivationEnvListenFDNamesKey) == nil)
@@ -33,11 +34,13 @@ func setupSystemdEnv(t *testing.T, configure func(t *testing.T)) {
 		} else {
 			_ = os.Unsetenv(_systemdSocketActivationEnvNumberOfFileDescriptorsKey)
 		}
+
 		if fb {
 			_ = os.Setenv(_systemdSocketActivationEnvExpectedProgramIDKey, b)
 		} else {
 			_ = os.Unsetenv(_systemdSocketActivationEnvExpectedProgramIDKey)
 		}
+
 		if fc {
 			_ = os.Setenv(_systemdSocketActivationEnvListenFDNamesKey, c)
 		} else {
@@ -55,6 +58,7 @@ func emulateSystemdProvidingFileDescriptors(t *testing.T, fdsLen int, breakFD bo
 			if runtime.GOOS == "darwin" {
 				dir = "/tmp"
 			}
+
 			f, err := os.CreateTemp(dir, "go-nettest")
 			test.Require(t, err == nil)
 			return f
@@ -69,6 +73,7 @@ func emulateSystemdProvidingFileDescriptors(t *testing.T, fdsLen int, breakFD bo
 	}
 
 	t.Cleanup(func() { _systemdTestModeFDMap = nil })
+
 	_systemdTestModeFDMap = make(map[int]int)
 
 	for i, socket := range sockets {
@@ -76,7 +81,7 @@ func emulateSystemdProvidingFileDescriptors(t *testing.T, fdsLen int, breakFD bo
 		test.Require(t, err == nil)
 		t.Cleanup(func() { _ = l.Close() })
 
-		f, err := (l.(*net.UnixListener)).File()
+		f, err := l.(*net.UnixListener).File()
 		test.Require(t, err == nil)
 
 		_systemdTestModeFDMap[_systemdSocketActivationListenFDSStart+i] = int(f.Fd())
@@ -192,6 +197,7 @@ func Test_GetSystemdFileDescriptors(t *testing.T) {
 
 			if provided {
 				test.Assert(t, len(files) == tt.expectedFilesLen)
+
 				for i, f := range files {
 					test.Assert(t, int(f.Fd()) == _systemdTestModeFDMap[_systemdSocketActivationListenFDSStart+i])
 					test.Assert(t, f.Name() == tt.expectedFilesName[i])
@@ -212,6 +218,7 @@ func Test_GetSystemdListeners(t *testing.T) {
 				t.Setenv(_systemdSocketActivationEnvExpectedProgramIDKey, "foo")
 				t.Setenv(_systemdSocketActivationEnvNumberOfFileDescriptorsKey, "foo")
 			})
+
 			listeners, err := GetSystemdListeners(false)
 			test.Assert(t, err != nil && strings.Contains(err.Error(), "unable to retrieve file descriptors"))
 			test.Assert(t, listeners == nil)
@@ -223,6 +230,7 @@ func Test_GetSystemdListeners(t *testing.T) {
 				t.Setenv(_systemdSocketActivationEnvExpectedProgramIDKey, strconv.Itoa(os.Getpid()))
 				t.Setenv(_systemdSocketActivationEnvNumberOfFileDescriptorsKey, "1")
 			})
+
 			listeners, err := GetSystemdListeners(false)
 			test.Assert(t, err != nil && strings.Contains(err.Error(), "unable to create listener from file descriptor"))
 			test.Assert(t, listeners == nil)
@@ -232,6 +240,7 @@ func Test_GetSystemdListeners(t *testing.T) {
 	t.Run("ok", func(t *testing.T) {
 		t.Run("without provided fds", func(t *testing.T) {
 			setupSystemdEnv(t, nil)
+
 			listeners, err := GetSystemdListeners(false)
 			test.Assert(t, err == nil)
 			test.Assert(t, listeners == nil)
@@ -242,6 +251,7 @@ func Test_GetSystemdListeners(t *testing.T) {
 				t.Setenv(_systemdSocketActivationEnvExpectedProgramIDKey, strconv.Itoa(os.Getpid()))
 				t.Setenv(_systemdSocketActivationEnvNumberOfFileDescriptorsKey, "0")
 			})
+
 			listeners, err := GetSystemdListeners(false)
 			test.Assert(t, err == nil)
 			test.Assert(t, listeners != nil)
@@ -260,10 +270,8 @@ func Test_GetSystemdListeners(t *testing.T) {
 			test.Assert(t, len(proxies) == 1)
 
 			var wg sync.WaitGroup
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
 
+			wg.Go(func() {
 				c1, errAccept := proxies[0].Accept()
 				test.Assert(t, errAccept == nil)
 
@@ -271,7 +279,7 @@ func Test_GetSystemdListeners(t *testing.T) {
 				test.Assert(t, errRead == nil)
 				test.Assert(t, string(read) == "hello world")
 				test.Assert(t, c1.Close() == nil)
-			}()
+			})
 
 			c2, err := net.Dial(proxies[0].Addr().Network(), proxies[0].Addr().String())
 			test.Require(t, err == nil)

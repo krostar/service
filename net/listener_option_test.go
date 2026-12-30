@@ -30,6 +30,7 @@ func Test_ListenWithKeepAlive(t *testing.T) {
 
 func Test_ListenWithoutKeepAlive(t *testing.T) {
 	var o listenOptions
+
 	o.keepAlive = 10 * time.Second
 	test.Require(t, ListenWithoutKeepAlive()(&o) == nil)
 	test.Assert(t, o.keepAlive == time.Duration(-1))
@@ -47,6 +48,7 @@ func Test_ListenWithModernTLSConfig(t *testing.T) {
 
 	t.Run("ko", func(t *testing.T) {
 		var o listenOptions
+
 		err := ListenWithModernTLSConfig("./notfound", "./notfound")(&o)
 		test.Assert(t, err != nil && strings.Contains(err.Error(), "unable to create modern tls config"))
 	})
@@ -64,6 +66,7 @@ func Test_ListenWithIntermediateTLSConfig(t *testing.T) {
 
 	t.Run("ko", func(t *testing.T) {
 		var o listenOptions
+
 		err := ListenWithIntermediateTLSConfig("./notfound", "./notfound")(&o)
 		test.Assert(t, err != nil && strings.Contains(err.Error(), "unable to create intermediate tls config"))
 	})
@@ -78,6 +81,7 @@ func Test_ListenWithTLSConfig(t *testing.T) {
 
 func Test_ListenWithSystemdProvidedFileDescriptors(t *testing.T) {
 	var o listenOptions
+
 	err := ListenWithSystemdProvidedFileDescriptors()(&o)
 	test.Assert(t, err == nil)
 	test.Assert(t, o.useSystemdProvidedFileDescriptor)

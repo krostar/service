@@ -29,6 +29,7 @@ func Test_NewListener(t *testing.T) {
 		var l net.Listener
 		{
 			var err error
+
 			l, err = NewListener(ListenWithAddress("tcp", "localhost:0"), ListenWithSystemdProvidedFileDescriptors())
 			test.Require(t, err == nil, "%v", err)
 		}
@@ -55,6 +56,7 @@ func Test_NewListener(t *testing.T) {
 		var l net.Listener
 		{
 			var err error
+
 			l, err = NewListener(ListenWithAddress("tcp", "localhost:0"), ListenWithIntermediateTLSConfig("./tls/testdata/cert.crt", "./tls/testdata/cert.key"))
 			test.Assert(t, err == nil)
 		}
@@ -62,6 +64,7 @@ func Test_NewListener(t *testing.T) {
 		go func() {
 			rootCAPEM, err := os.ReadFile("./tls/testdata/ca.crt")
 			test.Assert(t, err == nil)
+
 			rootCAs := x509.NewCertPool()
 			test.Assert(t, rootCAs.AppendCertsFromPEM(rootCAPEM))
 
@@ -91,6 +94,7 @@ func Test_NewListener(t *testing.T) {
 			t.Setenv(_systemdSocketActivationEnvExpectedProgramIDKey, strconv.Itoa(os.Getpid()))
 			t.Setenv(_systemdSocketActivationEnvNumberOfFileDescriptorsKey, "2")
 		})
+
 		listener, err := NewListener(ListenWithAddress("tcp", "localhost:0"), ListenWithSystemdProvidedFileDescriptors())
 		test.Assert(t, err == nil)
 		test.Assert(t, listener.Addr().Network() == "unix")
@@ -110,6 +114,7 @@ func Test_NewListener(t *testing.T) {
 			t.Setenv(_systemdSocketActivationEnvExpectedProgramIDKey, strconv.Itoa(os.Getpid()+1))
 			t.Setenv(_systemdSocketActivationEnvNumberOfFileDescriptorsKey, "2")
 		})
+
 		listener, err := NewListener(ListenWithAddress("tcp", "localhost:0"), ListenWithSystemdProvidedFileDescriptors())
 		test.Assert(t, err != nil && strings.Contains(err.Error(), "unable to retrieve systemd listeners"))
 		test.Assert(t, listener == nil)

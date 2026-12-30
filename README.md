@@ -127,8 +127,8 @@ Any type implementing this interface can be managed by the service runner. The `
 The `service.Run()` function coordinates multiple runners:
 
 1. **Parallel execution**: all runners start concurrently in separate goroutines
-1. **Fail-fast**: when any runner stops, all others are signaled to stop via context cancellation
-1. **Graceful shutdown**: context cancellation allows services to clean up properly
+2. **Fail-fast**: when any runner stops, all others are signaled to stop via context cancellation
+3. **Graceful shutdown**: context cancellation allows services to clean up properly
 
 ### Network Services
 
