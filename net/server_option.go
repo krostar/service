@@ -53,8 +53,23 @@ func ServeWithShutdownTimeout(timeout time.Duration) ServeOption {
 //   - nil to ignore the error (treat as successful shutdown)
 //   - the original error unchanged to preserve the error
 //   - a wrapped or modified error to add context or change the error type
+//
+// When the option is provided multiple times, transformers are chained in the order they are
+// provided: each one receives the error returned by the previous one, unless it is ignored.
 func ServeWithServeErrorTransformer(f func(error) error) ServeOption {
-	return func(o *serveOptions) { o.serveErrorTransformer = f }
+	return func(o *serveOptions) {
+		previous := o.serveErrorTransformer
+
+		o.serveErrorTransformer = func(err error) error {
+			if previous != nil {
+				if err = previous(err); err == nil {
+					return nil
+				}
+			}
+
+			return f(err)
+		}
+	}
 }
 
 // ServeWithShutdownErrorTransformer sets a function to transform errors returned by server.Shutdown().
