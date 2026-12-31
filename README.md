@@ -120,7 +120,7 @@ type Runner interface {
 Any type implementing this interface can be managed by the service runner. The `Run` method should:
 
 - block until the context is canceled or an unrecoverable error occurs
-- return `nil`, or the error of the context, when stopped due to context cancellation
+- return `nil`, or `context.Canceled`, when stopped due to context cancellation
 - return a specific error only for unexpected failures
 
 ### Service Coordination

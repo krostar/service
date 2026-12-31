@@ -7,7 +7,7 @@
 // all other runners are signaled to stop as well.
 //
 // The Run function distinguishes between expected and unexpected termination:
-//   - expected: Runner stops due to context cancellation (returns nil, or the error of the context)
+//   - expected: Runner stops due to context cancellation (returns nil, or context.Canceled)
 //   - unexpected: Runner stops on its own or returns a non-cancellation error
 //
 // Unexpected termination triggers ErrUnexpectedReturn and causes all other runners to stop.
@@ -30,7 +30,7 @@ import (
 //
 // Implementations should:
 //   - block until the context is canceled or an error occurs
-//   - return nil, or the error of the context, when stopped due to context cancellation
+//   - return nil, or context.Canceled, when stopped due to context cancellation
 //   - return a non-nil error only for unexpected failures
 //   - consider they will only be run once
 type Runner interface {
@@ -61,9 +61,9 @@ func (f RunFunc) Run(ctx context.Context) error { return f(ctx) }
 //
 // Run returns an error in the following cases:
 //   - a runner stopped unexpectedly (with or without an error): ErrUnexpectedReturn is returned
-//   - a runner returned an error after context cancellation, unless this error is the
-//     reason why the context is done (context.Canceled, context.DeadlineExceeded
-//     if the provided context had a deadline, or the cause it was canceled with)
+//   - a runner returned an error after context cancellation, unless this error is
+//     context.Canceled. Any other error is reported, context.DeadlineExceeded included:
+//     it cannot be told apart from a runner that failed to stop in time.
 //   - multiple runners returned errors
 func Run(ctx context.Context, runner Runner, runners ...Runner) error {
 	runners = slices.Concat([]Runner{runner}, runners)
@@ -101,8 +101,8 @@ func Run(ctx context.Context, runner Runner, runners ...Runner) error {
 			if err := runner.Run(runCtx); err != nil {
 				if runCtx.Err() == nil { // runner quit unexpectedly with error
 					runnerErr = runnerError(runnerIdx, ErrUnexpectedReturn, err)
-				} else if !errors.Is(err, context.Canceled) && !errors.Is(err, runCtx.Err()) && !errors.Is(err, context.Cause(runCtx)) {
-					// we ask for exit and runner quit in error, which is not the reason why the context is done
+				} else if !errors.Is(err, context.Canceled) {
+					// we ask for exit and runner quit in error
 					runnerErr = runnerError(runnerIdx, err)
 				}
 			} else {

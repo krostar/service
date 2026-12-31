@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -125,26 +126,15 @@ func Test_Run(t *testing.T) {
 		test.Assert(t, err != nil && errors.Is(err, runErr1) && errors.Is(err, runErr2))
 	})
 
-	t.Run("runners returning the reason why the context is done", func(t *testing.T) {
-		t.Run("deadline exceeded", func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond*100)
-			defer cancel()
+	t.Run("runner failing because of a deadline once the deadline of the context is exceeded", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond*100)
+		defer cancel()
 
-			test.Assert(t, Run(ctx, RunFunc(func(ctx context.Context) error {
-				<-ctx.Done()
-				return ctx.Err()
-			})) == nil)
-		})
-
-		t.Run("cause", func(t *testing.T) {
-			ctx, cancel := context.WithCancelCause(t.Context())
-			cancel(errors.New("maintenance"))
-
-			test.Assert(t, Run(ctx, RunFunc(func(ctx context.Context) error {
-				<-ctx.Done()
-				return context.Cause(ctx)
-			})) == nil)
-		})
+		err := Run(ctx, RunFunc(func(ctx context.Context) error {
+			<-ctx.Done()
+			return fmt.Errorf("unable to stop: %w", context.DeadlineExceeded)
+		}))
+		test.Assert(t, err != nil && errors.Is(err, context.DeadlineExceeded))
 	})
 
 	t.Run("one runner panicking", func(t *testing.T) {
