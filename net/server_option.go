@@ -36,7 +36,7 @@ type ServeOption func(*serveOptions)
 // that will timeout after the specified duration. If the server doesn't shut down
 // gracefully within this time, the shutdown is considered failed and an error is returned.
 //
-// A timeout of 0 means no timeout - the shutdown will wait indefinitely for the server
+// A timeout of 0 (or less) means no timeout - the shutdown will wait indefinitely for the server
 // to stop gracefully. This is generally not recommended for production use as it can
 // cause the application to hang if the server doesn't shut down properly.
 func ServeWithShutdownTimeout(timeout time.Duration) ServeOption {
@@ -82,6 +82,9 @@ func ServeWithServeErrorTransformer(f func(error) error) ServeOption {
 //   - nil to ignore the error (treat shutdown as successful)
 //   - the original error unchanged to preserve the error
 //   - a wrapped or modified error to add context or change the error type
+//
+// Unlike ServeWithServeErrorTransformer, providing the option multiple times replaces
+// the previous transformer.
 func ServeWithShutdownErrorTransformer(f func(error) error) ServeOption {
 	return func(o *serveOptions) {
 		o.shutdownErrorTransformer = f
