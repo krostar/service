@@ -92,9 +92,9 @@ func GetSystemdFileDescriptors(unsetEnvironment bool) ([]*os.File, bool, error) 
 
 	var fdsNames []string
 	{ // names are optional
-		if rawFDNames, exists := os.LookupEnv(_systemdSocketActivationEnvListenFDNamesKey); exists {
+		if rawFDNames := os.Getenv(_systemdSocketActivationEnvListenFDNamesKey); rawFDNames != "" {
 			fdsNames = strings.Split(rawFDNames, ":")
-			if fdsNamesLen := len(fdsNames); fdsNamesLen > 0 && fdsNamesLen != fdsLen {
+			if fdsNamesLen := len(fdsNames); fdsNamesLen != fdsLen {
 				return nil, true, fmt.Errorf("unexpected number of fds names (%d != %d)", fdsNamesLen, fdsLen)
 			}
 		}
@@ -166,8 +166,11 @@ func GetSystemdListeners(unsetEnvironment bool) ([]net.Listener, error) {
 
 	closeAll := func() error {
 		var errs []error
+
 		for _, fd := range fds {
-			errs = append(errs, fd.Close())
+			if err := fd.Close(); !errors.Is(err, os.ErrClosed) {
+				errs = append(errs, err)
+			}
 		}
 
 		for _, l := range listeners {
@@ -175,20 +178,21 @@ func GetSystemdListeners(unsetEnvironment bool) ([]net.Listener, error) {
 				errs = append(errs, l.Close())
 			}
 		}
+
 		return errors.Join(errs...)
 	}
 
 	for i, fd := range fds {
 		listener, err := net.FileListener(fd)
 		if err != nil {
-			return nil, fmt.Errorf("unable to create listener from file descriptor %s: %w, closing: %v", fd.Name(), err, closeAll())
-		}
-
-		if err := fd.Close(); err != nil {
-			return nil, fmt.Errorf("unable to close file descriptor %s after listener creation: %w, closing: %v", fd.Name(), err, closeAll())
+			return nil, errors.Join(fmt.Errorf("unable to create listener from file descriptor %s: %w", fd.Name(), err), closeAll())
 		}
 
 		listeners[i] = listener
+
+		if err := fd.Close(); err != nil {
+			return nil, errors.Join(fmt.Errorf("unable to close file descriptor %s after listener creation: %w", fd.Name(), err), closeAll())
+		}
 	}
 
 	return listeners, nil

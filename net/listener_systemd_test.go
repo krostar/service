@@ -160,6 +160,13 @@ func Test_GetSystemdFileDescriptors(t *testing.T) {
 			expectedFilesLen:  2,
 			expectedFilesName: []string{"LISTEN_FD_3", "LISTEN_FD_4"},
 		},
+		"ok with no fds and empty names": {
+			env: map[string]string{
+				"LISTEN_PID":     strconv.Itoa(os.Getpid()),
+				"LISTEN_FDS":     "0",
+				"LISTEN_FDNAMES": "",
+			},
+		},
 		"ok with partial fds names": {
 			env: map[string]string{
 				"LISTEN_PID":     strconv.Itoa(os.Getpid()),
