@@ -23,7 +23,6 @@ package httpnetservice
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -57,8 +56,9 @@ func NewServer(handler http.Handler, opts ...ServerOption) (*http.Server, error)
 // Serve is the equivalent of calling netservice.Serve with the server error transformer
 // configured to skip normal errors returned by the http server.
 //
-// If the server has a TLS configuration, connections are served over TLS (with
-// HTTP/2 support): the listener must not already handle TLS.
+// If the server has a TLS configuration, connections are served over TLS like
+// http.Server.ServeTLS does (with HTTP/2, unless the server disables it): the
+// listener must not already handle TLS, and the configuration must provide certificates.
 //
 // Transformers provided with netservice.ServeWithServeErrorTransformer are called
 // for the errors that are not skipped.
@@ -73,13 +73,8 @@ func Serve(server *http.Server, listener net.Listener, opts ...netservice.ServeO
 		}),
 	}, opts)
 
-	// http.Server.Serve does not use the TLS configuration of the server: it expects a listener that handles TLS
 	if server.TLSConfig != nil {
-		if !slices.Contains(server.TLSConfig.NextProtos, "h2") {
-			server.TLSConfig.NextProtos = append(server.TLSConfig.NextProtos, "h2", "http/1.1")
-		}
-
-		listener = tls.NewListener(listener, server.TLSConfig)
+		return netservice.Serve(tlsServer{server}, listener, opts...)
 	}
 
 	return netservice.Serve(server, listener, opts...)
@@ -126,4 +121,12 @@ func ListenAndServe(handler http.Handler, opts ...ListenAndServeOption) service.
 
 		return Serve(server, listener, sopts...)(ctx)
 	}
+}
+
+// tlsServer makes netservice.Serve serve connections over TLS: http.Server.Serve does
+// not use the TLS configuration of the server, only http.Server.ServeTLS does.
+type tlsServer struct{ *http.Server }
+
+func (s tlsServer) Serve(listener net.Listener) error {
+	return s.ServeTLS(listener, "", "")
 }

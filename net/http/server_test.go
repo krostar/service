@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,59 +93,77 @@ func Test_Serve(t *testing.T) {
 	})
 
 	t.Run("server with a tls configuration", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-
-		l, err := netservice.NewListener(netservice.ListenWithAddress("tcp", "localhost:0"))
-		test.Require(t, err == nil && l != nil)
-		addr := l.Addr().String()
-
-		srv, err := NewServer(
-			http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-				if r.TLS == nil || r.ProtoMajor != 2 {
-					rw.WriteHeader(http.StatusBadRequest)
-					return
-				}
-
-				rw.WriteHeader(http.StatusTeapot)
-			}),
-			ServerWithModernTLSConfig("../tls/testdata/cert.crt", "../tls/testdata/cert.key"),
-		)
-		test.Require(t, err == nil)
-
-		var wg errgroup.Group
-		wg.Go(func() error { return Serve(srv, l)(ctx) })
-
 		rootCAPEM, err := os.ReadFile("../tls/testdata/ca.crt")
 		test.Require(t, err == nil)
 
 		rootCAs := x509.NewCertPool()
 		test.Require(t, rootCAs.AppendCertsFromPEM(rootCAPEM))
 
-		client := &http.Client{
-			Timeout: time.Millisecond * 500,
-			Transport: &http.Transport{
-				ForceAttemptHTTP2: true,
-				TLSClientConfig:   &tls.Config{RootCAs: rootCAs, ServerName: "foo.bar", MinVersion: tls.VersionTLS13},
-			},
+		http1Only := new(http.Protocols)
+		http1Only.SetHTTP1(true)
+
+		for name, tt := range map[string]struct {
+			protocols          *http.Protocols
+			expectedProtoMajor int
+		}{
+			"http/2 is used by default":              {expectedProtoMajor: 2},
+			"http/1.1 is used if http/2 is disabled": {protocols: http1Only, expectedProtoMajor: 1},
+		} {
+			t.Run(name, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+
+				l, err := netservice.NewListener(netservice.ListenWithAddress("tcp", "localhost:0"))
+				test.Require(t, err == nil && l != nil)
+				addr := l.Addr().String()
+
+				srv, err := NewServer(
+					http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+						if r.TLS == nil || r.ProtoMajor != tt.expectedProtoMajor {
+							rw.WriteHeader(http.StatusBadRequest)
+							return
+						}
+
+						rw.WriteHeader(http.StatusTeapot)
+					}),
+					ServerWithModernTLSConfig("../tls/testdata/cert.crt", "../tls/testdata/cert.key"),
+				)
+				test.Require(t, err == nil)
+
+				srv.Protocols = tt.protocols
+				nextProtos := slices.Clone(srv.TLSConfig.NextProtos)
+
+				var wg errgroup.Group
+				wg.Go(func() error { return Serve(srv, l)(ctx) })
+
+				client := &http.Client{
+					Timeout: time.Millisecond * 500,
+					Transport: &http.Transport{
+						ForceAttemptHTTP2: true,
+						TLSClientConfig:   &tls.Config{RootCAs: rootCAs, ServerName: "foo.bar", MinVersion: tls.VersionTLS13},
+					},
+				}
+
+				t.Run("requests over tls are served", func(t *testing.T) {
+					resp, err := client.Get("https://" + addr)
+					test.Require(t, err == nil && resp != nil, "%v", err)
+					test.Assert(t, resp.StatusCode == http.StatusTeapot)
+					test.Assert(t, resp.Body.Close() == nil)
+				})
+
+				t.Run("requests in clear are not served", func(t *testing.T) {
+					resp, err := client.Get("http://" + addr)
+					test.Require(t, err == nil && resp != nil, "%v", err)
+					test.Assert(t, resp.StatusCode == http.StatusBadRequest)
+					test.Assert(t, resp.Body.Close() == nil)
+				})
+
+				client.CloseIdleConnections()
+				cancel()
+				test.Assert(t, wg.Wait() == nil)
+
+				test.Assert(t, slices.Equal(srv.TLSConfig.NextProtos, nextProtos), "the tls configuration of the server should not be modified")
+			})
 		}
-
-		t.Run("requests over tls are served with http/2", func(t *testing.T) {
-			resp, err := client.Get("https://" + addr)
-			test.Require(t, err == nil && resp != nil, "%v", err)
-			test.Assert(t, resp.StatusCode == http.StatusTeapot)
-			test.Assert(t, resp.Body.Close() == nil)
-		})
-
-		t.Run("requests in clear are not served", func(t *testing.T) {
-			resp, err := client.Get("http://" + addr)
-			test.Require(t, err == nil && resp != nil, "%v", err)
-			test.Assert(t, resp.StatusCode == http.StatusBadRequest)
-			test.Assert(t, resp.Body.Close() == nil)
-		})
-
-		client.CloseIdleConnections()
-		cancel()
-		test.Assert(t, wg.Wait() == nil)
 	})
 }
 
