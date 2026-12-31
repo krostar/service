@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"time"
 
@@ -21,8 +22,9 @@ import (
 //   - support graceful shutdown via context cancellation
 //   - follow the "standard" Go server pattern
 //
-// *http.Server implements it; servers with a different way to stop (like
-// *grpc.Server and its GracefulStop method) need a small adapter.
+// *http.Server implements it, but its Serve method ignores its TLS configuration:
+// use httpnetservice.Serve for it to be applied. Servers with a different way to stop
+// (like *grpc.Server and its GracefulStop method) need a small adapter.
 //
 // Serve should:
 //   - block until the server stops or encounters an error
@@ -55,7 +57,8 @@ type Server interface {
 // Shutdown Process: when the context is canceled:
 //  1. server.Shutdown() is called with a timeout context
 //  2. if shutdown fails (because it timed out for example), the server is considered
-//     failed, and the listener is closed to force it to stop serving
+//     failed: it is closed if it has a Close method (*http.Server has one, which closes
+//     the connections still open), and the listener is closed for it to stop serving
 //  3. the function waits for the server to stop serving
 //  4. the listener is closed to free system resources
 //
@@ -123,7 +126,12 @@ func Serve(server Server, listener net.Listener, opts ...ServeOption) service.Ru
 				// shutdown failed - combine the shutdown error with any serving error
 				shutdownErr := o.shutdownErrorTransformer(fmt.Errorf("unable to shut server down: %w", err))
 
-				// the server may still be serving: without listener it has no other choice than to stop
+				// the server may still be serving: it is closed if it can be (like *http.Server, which
+				// also closes the connections still open), and without listener it can only stop
+				if closer, ok := server.(io.Closer); ok {
+					_ = closer.Close() //nolint:errcheck // we already report the shutdown error
+				}
+
 				_ = listener.Close() //nolint:errcheck // the listener may already be closed by the server
 
 				servingErr := <-cerr // wait for serving goroutine to finish

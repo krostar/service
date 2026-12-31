@@ -117,7 +117,8 @@ func Test_Serve(t *testing.T) {
 
 		test.Assert(t, func() bool {
 			err := <-reqErr
-			return err != nil && errors.Is(err, context.DeadlineExceeded)
+			// the connection is closed by the server, way before the timeout of the client or the end of the handler
+			return err != nil && !errors.Is(err, context.DeadlineExceeded)
 		}())
 		test.Assert(t, func() bool {
 			err := <-serverErr
