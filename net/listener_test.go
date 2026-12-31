@@ -28,6 +28,12 @@ func Test_NewListener(t *testing.T) {
 		test.Assert(t, l == nil)
 	})
 
+	t.Run("empty address", func(t *testing.T) {
+		l, err := NewListener(ListenWithAddress("tcp", ""))
+		test.Require(t, err == nil && l != nil)
+		test.Assert(t, l.Close() == nil)
+	})
+
 	t.Run("no tls", func(t *testing.T) {
 		var l net.Listener
 		{

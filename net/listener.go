@@ -76,7 +76,7 @@ func NewListener(opts ...ListenOption) (net.Listener, error) {
 		}
 	}
 
-	if listener == nil && o.network != "" && o.address != "" {
+	if listener == nil && o.network != "" {
 		lc := net.ListenConfig{
 			KeepAlive: o.keepAlive,
 			KeepAliveConfig: net.KeepAliveConfig{
